@@ -24,6 +24,15 @@ const ZONES: Zone[] = [
 // right end of the section before it, so the words never overlap.
 const NARROW_PCT = 9
 
+// The auto-compact point is the context bar's right end: a purple marker there
+// and its label right-aligned under it, a warning not to reach the edge. The
+// bar's purple is too dark to read as a label on a dark background, so the
+// label is a lighter purple that reads on light and dark alike.
+const COMPACT_END = { label: 'AUTO-COMPACT', color: '#A142F4', labelColor: '#AF66F5' }
+// A last zone narrower than this share of the bar leaves its label out when the
+// AUTO-COMPACT label is shown, so the two never overlap.
+const END_LABEL_PCT = 18
+
 type Section = { label: string; color: string; from: number; to: number }
 
 // Where the context bar ends, in tokens: the auto-compact point when it is on
@@ -196,22 +205,30 @@ function pixelText(t: string, x: string, y: number, fill: string, opacity: numbe
 
 // A bar and the zone labels under it. `now` (0–1) picks the zone shown at
 // full strength. The stats line below is the app's own text.
-function bandSvg(segs: Seg[], fill: number, now: number, id: string): string {
+function bandSvg(segs: Seg[], fill: number, now: number, id: string, end?: typeof COMPACT_END): string {
   // Zone labels, each left-aligned just after the marker that starts its
   // section. A section too narrow for its word puts it at the bar's right end.
   // The zone in use now is full strength; the rest are faded.
+  // With an `end` label at the right end, a narrow last zone shows no label.
   const labels = segs.map((sec, i) => {
     const isNow = now >= sec.from && (now < sec.to || (i === segs.length - 1 && now <= sec.to))
-    const isTail = i > 0 && (sec.to - sec.from) * 100 < NARROW_PCT && i === segs.length - 1
-    return isTail
+    const width = (sec.to - sec.from) * 100
+    const isLast = i > 0 && i === segs.length - 1
+    if (end && isLast && width < END_LABEL_PCT) return ''
+    return isLast && width < NARROW_PCT
       ? pixelText(sec.label, '100%', ZONE_Y, sec.color, isNow ? 1 : 0.7, 0, true)
       : pixelText(sec.label, `${(sec.from * 100).toFixed(3)}%`, ZONE_Y, sec.color, isNow ? 1 : 0.7, i > 0 ? 3 : 0)
   })
+  const endMark = end
+    ? `<svg width="100%" height="${BAR_H}" viewBox="0 0 ${BAR_W} ${BAR_H}" preserveAspectRatio="none"><rect class="ac" x="${BAR_W - 3}" y="0" width="3" height="${BAR_H}" fill="${end.color}"/></svg>` +
+      pixelText(end.label, '100%', ZONE_Y, end.labelColor, 1, 0, true)
+    : ''
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="${BAND_H}">` +
     barSvg(segs, fill, id) +
     labels.join('') +
+    endMark +
     `</svg>`
   )
 }
@@ -743,7 +760,7 @@ export const register: Register = (on, options) => {
           {show.context ? (
             <Box flexDirection="column" width="100%">
               <Svg
-                source={bandSvg(contextSegs(snap), contextFill(snap), contextFill(snap), 'context-pane-zones')}
+                source={bandSvg(contextSegs(snap), contextFill(snap), contextFill(snap), 'context-pane-zones', barEnd(snap) < snap.window ? COMPACT_END : undefined)}
                 height={BAND_H}
                 alt={`Context ${used} of ${short(snap.window)} tokens used${pct}`}
               />

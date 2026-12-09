@@ -114,13 +114,26 @@ for (const surface of ['desktop', 'terminal'] as const) {
     if (surface === 'desktop') {
       const bar = (await v.findAll({ type: 'Svg' })).find(x => String(x.props.alt).startsWith('Context'))!
       const zones = [...String(bar.props.source).matchAll(/aria-label="([A-Z-]+)"/g)].map(m => m[1])
-      expect(zones, 'zones up to the compact point, no AUTO-COMPACT section').toEqual(['SHARP', 'GOOD', 'WEAKER'])
+      expect(zones, 'zones up to the compact point, then AUTO-COMPACT at the right end').toEqual(['SHARP', 'GOOD', 'WEAKER', 'AUTO-COMPACT'])
+      expect(String(bar.props.source), 'a purple marker at the right end').toContain('<rect class="ac" x="997"')
       const fillEnd = Math.max(...[...String(bar.props.source).matchAll(/<rect x="([\d.]+)" y="0" width="([\d.]+)" height="4" fill="url\(#context-pane-zones\)"/g)].map(m => +m[1]! + +m[2]!))
       expect(fillEnd, 'half the bar filled').toBe(500)
     } else {
       expect(await v.find({ type: 'Text', text: /^▰▰▰▰▰▱▱▱▱▱$/ }), 'half the text bar filled').toBeDefined()
     }
     expect(await v.find({ type: 'Text', text: /182k \/ 1m/ }), 'the figures stay out of the whole window').toBeDefined()
+  })
+
+  test(`with auto-compact off the bar is the whole window and has no AUTO-COMPACT label (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    setup(on)
+    await $.session.start({ source: 'startup', cwd: '/Users/test', surface, isInteractive: true } as never)
+    const v = await $.ui.mount({ plugin: 'context-pane', surface, component: 'AbovePrompt', props: props() })
+    if (surface === 'desktop') {
+      const bar = (await v.findAll({ type: 'Svg' })).find(x => String(x.props.alt).startsWith('Context'))!
+      expect(String(bar.props.source), 'no AUTO-COMPACT').not.toContain('AUTO-COMPACT')
+    } else {
+      expect(await v.find({ type: 'Text', text: /^▰▰▱▱▱▱▱▱▱▱$/ }), '182k of 1m fills 2 of 10').toBeDefined()
+    }
   })
 
   test(`a monthly window adds a 1px month bar above the week bar (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
