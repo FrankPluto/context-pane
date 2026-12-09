@@ -1,6 +1,6 @@
 # Context Pane — manual
 
-*Version 2.1.0.* A Claude Code mod that keeps your usage and your context window
+*Version 2.1.1.* A Claude Code mod that keeps your usage and your context window
 in sight, as thin bars just above the prompt, and can read Claude's replies
 aloud. Every bar can be switched off, and a fresh install
 starts with all of them on.
@@ -186,8 +186,9 @@ Saved per user, read again at the start of every chat.
 The mod is one hooks module (`hooks/register.tsx`) with helpers beside it.
 
 - It draws into the strip above the prompt (the `AbovePrompt` slot) as its top
-  row, above other mods' rows. Bars are small SVG drawings; the zone labels use
-  the Tiny5 pixel font built into the drawing.
+  row, above other mods' rows. Bars are small SVG drawings of plain shapes;
+  the labels are the Tiny5 pixel font's own pixels, drawn as shapes too,
+  because the apps don't draw an SVG with a `<style>` element or a `data:` URL.
 - After each turn (`session.measure`) it reads the same figures `/context`
   shows: context size and categories, the 5-hour and 7-day limits with their
   reset times. It makes no model calls to do so.
@@ -242,6 +243,6 @@ draws, including the week bar's pace, the 5d/7d switch and the saved settings.
 
 ## Font
 
-The zone labels are drawn in [Tiny5](https://github.com/Gissio/font_tiny5), a
-pixel font for small displays, built into the mod as a 1.4 KB subset under the
-SIL Open Font License 1.1 (`fonts/OFL-Tiny5.txt`).
+The zone labels and day names are drawn in [Tiny5](https://github.com/Gissio/font_tiny5), a
+pixel font for small displays. The mod carries the glyphs it needs as pixel
+shapes (`hooks/tiny5.ts`), under the SIL Open Font License 1.1 (`fonts/OFL-Tiny5.txt`).

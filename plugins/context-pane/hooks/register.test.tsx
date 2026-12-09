@@ -194,13 +194,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await v.find({ type: 'Text', text: /resets Tue/ }), 'no reset text in the caption').toBeUndefined()
     if (surface === 'desktop') {
       const svg = (await weekSvgOf(v))!
-      const names = [...svg.props.source.matchAll(/<text[^>]*>([A-Z]+)<\/text>/g)].map(m => m[1])
+      const names = [...svg.props.source.matchAll(/aria-label="([A-Z]+)"/g)].map(m => m[1])
       expect(names, 'Tuesday first').toEqual(['TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY', 'MONDAY'])
-      expect(svg.props.source, 'today is full strength').toMatch(/fill="#34A853" fill-opacity="1">THURSDAY</)
+      expect(svg.props.source, 'today is full strength').toMatch(/aria-label="THURSDAY"><path d="[^"]*" fill="#34A853" fill-opacity="1"/)
       expect(svg.props.alt, 'alt says where it starts').toContain('7 days from TUESDAY')
       await run($, '5d')
       v = await $.ui.mount({ plugin: 'context-pane', surface, component: 'AbovePrompt', props: props() })
-      const work = [...(await weekSvgOf(v))!.props.source.matchAll(/<text[^>]*>([A-Z]+)<\/text>/g)].map(m => m[1])
+      const work = [...(await weekSvgOf(v))!.props.source.matchAll(/aria-label="([A-Z]+)"/g)].map(m => m[1])
       expect(work, 'work week from Tuesday, Monday last').toEqual(['TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'MONDAY'])
     }
   })
@@ -532,11 +532,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     if (surface === 'desktop') {
       const svgs = await v.findAll({ type: 'Svg' })
       expect(String(svgs[0]?.props.alt), 'first drawing is the week bar').toBe('Week 40% used, 7 days')
-      expect(String(svgs[0]?.props.source), 'week bar has no labels').not.toContain('<text')
+      expect(String(svgs[0]?.props.source), 'week bar has no labels').not.toContain('aria-label')
       expect(String(svgs[0]?.props.source), 'week bar is green within pace').toContain('#34A853')
       expect(String(svgs[0]?.props.source), 'week bar is 4px tall').toContain('height="4"')
       expect(String(svgs[0]?.props.source), 'no red without a reset time').not.toContain('#EA4335')
       expect(String(svgs[1]?.props.alt), 'then the session bar').toBe('Session 24% used, resets in 2 h 14 min 20:32')
+      // The apps draw no SVG that holds a <style> element or a link outside it, such as a data: URL.
+      for (const s of svgs) expect(String(s.props.source), `${s.props.alt}: only plain shapes`).not.toMatch(/<style|<text|data:|url\((?!#)|href=/)
     }
 
     // The countdown moves on its own every 30 s.
