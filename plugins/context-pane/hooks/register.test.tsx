@@ -7,7 +7,7 @@ type TestDollar = Parameters<Extract<Parameters<typeof test>[1], (...args: never
 // system commands, files, the store and toasts.
 type Os = 'macos' | 'windows' | 'linux' | 'unknown'
 
-function setup(on: TestOn, opts: { store?: Record<string, unknown>; limits?: () => unknown[]; dow?: number; os?: Os; linuxTools?: string[] } = {}) {
+function setup(on: TestOn, opts: { store?: Record<string, unknown>; limits?: () => unknown[]; dow?: number; os?: Os; linuxTools?: string[]; compactAt?: number } = {}) {
   const os = opts.os ?? 'macos'
   const files: Record<string, string> = {}
   const store: Record<string, unknown> = opts.store ?? {}
@@ -33,7 +33,10 @@ function setup(on: TestOn, opts: { store?: Record<string, unknown>; limits?: () 
           tokens: 182_000,
           window: 1_000_000,
           percent: 18,
-          breakdown: { categories: [{ name: 'Messages', tokens: 150_000, kind: 'used' }, { name: 'Free space', tokens: 800_000, kind: 'free' }] },
+          breakdown: {
+            categories: [{ name: 'Messages', tokens: 150_000, kind: 'used' }, { name: 'Free space', tokens: 800_000, kind: 'free' }],
+            ...(opts.compactAt ? { isAutoCompactEnabled: true, autoCompactThreshold: opts.compactAt } : { isAutoCompactEnabled: false }),
+          },
         },
         rateLimits: opts.limits?.() ?? [],
       },
@@ -103,6 +106,23 @@ type Mounted = { findAll(q: { type: 'Svg' }): Promise<Array<{ props: Record<stri
 
 
 for (const surface of ['desktop', 'terminal'] as const) {
+  test(`the context bar ends where auto-compact runs (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    // 182k used, compacting at 364k: the bar is half full and stops in the WEAKER zone.
+    setup(on, { compactAt: 364_000 })
+    await $.session.start({ source: 'startup', cwd: '/Users/test', surface, isInteractive: true } as never)
+    const v = await $.ui.mount({ plugin: 'context-pane', surface, component: 'AbovePrompt', props: props() })
+    if (surface === 'desktop') {
+      const bar = (await v.findAll({ type: 'Svg' })).find(x => String(x.props.alt).startsWith('Context'))!
+      const zones = [...String(bar.props.source).matchAll(/aria-label="([A-Z-]+)"/g)].map(m => m[1])
+      expect(zones, 'zones up to the compact point, no AUTO-COMPACT section').toEqual(['SHARP', 'GOOD', 'WEAKER'])
+      const fillEnd = Math.max(...[...String(bar.props.source).matchAll(/<rect x="([\d.]+)" y="0" width="([\d.]+)" height="4" fill="url\(#context-pane-zones\)"/g)].map(m => +m[1]! + +m[2]!))
+      expect(fillEnd, 'half the bar filled').toBe(500)
+    } else {
+      expect(await v.find({ type: 'Text', text: /^▰▰▰▰▰▱▱▱▱▱$/ }), 'half the text bar filled').toBeDefined()
+    }
+    expect(await v.find({ type: 'Text', text: /182k \/ 1m/ }), 'the figures stay out of the whole window').toBeDefined()
+  })
+
   test(`a monthly window adds a 1px month bar above the week bar (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const limits: unknown[] = [{ kind: 'five_hour', percentUsed: 10 }, { kind: 'seven_day', percentUsed: 40 }, { kind: 'monthly', percentUsed: 12 }]
     setup(on, { limits: () => limits })

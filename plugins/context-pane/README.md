@@ -1,6 +1,6 @@
 # Context Pane — manual
 
-*Version 2.1.1.* A Claude Code mod that keeps your usage and your context window
+*Version 2.1.2.* A Claude Code mod that keeps your usage and your context window
 in sight, as thin bars just above the prompt, and can read Claude's replies
 aloud. Every bar can be switched off, and a fresh install
 starts with all of them on.
@@ -103,8 +103,12 @@ and the session and week bars stay hidden.
 
 The fill takes each zone's colour from its marker on. A marker the fill has
 passed shows as a small gap in the bar. The zone you are in now is full colour;
-the others are faded. The **AUTO-COMPACT** label is light purple in dark mode so
-it stays readable.
+the others are faded.
+
+The bar ends where auto-compact runs, as Claude Code reports it, so a full bar
+means Claude Code is about to compact the conversation. With auto-compact off,
+the bar is the whole context window. The figures under the bar are Claude
+Code's own: tokens used out of the whole window.
 
 | Context used | Label | What to expect |
 |---|---|---|
@@ -112,7 +116,6 @@ it stays readable.
 | ~125k–250k | GOOD | Early details start to blur |
 | ~250k–500k | WEAKER | Misses details; early instructions lose their pull |
 | 500k+ | FORGETFUL | Fine for broad work, not for old specifics |
-| Auto-compact point | AUTO-COMPACT | Older parts get summarised away |
 
 ## Read aloud
 
