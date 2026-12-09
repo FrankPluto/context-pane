@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { BarId, ContextRow, ContextSnapshot, SessionLimit } from '../types'
 import { BARS, isBarId, isSwitchesOpen, readShown, readToday, readWeekDays, setBar, setWeekDays, startBars, startToday, startWeekDays, toggleSwitches, toggleToday, toggleWeekDays } from './bars'
 import { hasVoice, noVoiceText, SPEAKER_KEY, speakReply, speakerView, startSpeech, toggleReadAloud } from './speech'
-import { TINY5_WOFF2_BASE64 } from './tiny5'
+import { TINY5_GLYPHS } from './tiny5'
 
 const snapshot = atom({ plugin: 'context-pane', key: 'snapshot' } as const, null)
 const isHidden = atom({ plugin: 'context-pane', key: 'isHidden' } as const, false)
@@ -20,13 +20,14 @@ const ZONES: Zone[] = [
   { label: 'WEAKER', from: 250_000, color: '#FA7B17' },
   { label: 'FORGETFUL', from: 500_000, color: '#EA4335' },
 ]
-// The purple is too dark to read as a label on a dark background, so the label turns light purple there.
-const COMPACT_ZONE = { label: 'AUTO-COMPACT', color: '#A142F4', darkLabel: '#D7AEFB' }
+// The bar's purple is too dark to read as a label on a dark background, so the
+// label is a lighter purple that reads on light and dark alike.
+const COMPACT_ZONE = { label: 'AUTO-COMPACT', color: '#A142F4', labelColor: '#AF66F5' }
 // A section narrower than this share of the bar shows its label at the
 // right end of the section before it, so the words never overlap.
 const NARROW_PCT = 9
 
-type Section = { label: string; color: string; from: number; to: number; darkLabel?: string }
+type Section = { label: string; color: string; from: number; to: number; labelColor?: string }
 
 // The zones that fall inside this window, plus the auto-compact section.
 function sections(s: ContextSnapshot): Section[] {
@@ -74,8 +75,8 @@ type Seg = {
   from: number
   to: number
   endColor?: string
-  /** The label's colour in dark mode, where `color` is too dark to read. */
-  darkLabel?: string
+  /** The label's colour, where `color` is too dark to read in dark mode. */
+  labelColor?: string
   /** The caption text's colour in this zone, when it should follow the theme (a theme key). */
   textColor?: string
 }
@@ -147,8 +148,8 @@ function barSvg(segs: Seg[], fill: number, id: string, h = BAR_H, lineH = h): st
 }
 
 // Text drawn inside the SVG, in the Tiny5 pixel font (built into the mod),
-// since the app's own text cannot go smaller than its caption size.
-const FONT_PX = 8 // Tiny5 is drawn on a pixel grid; 8 px keeps it crisp
+// since the app's own text cannot go smaller than its caption size. One font
+// pixel is one CSS pixel, as the font at 8 px, so it stays crisp.
 const ZONE_Y = BAR_H + 3 + 6 // baseline of the zone labels
 const BAND_H = ZONE_Y + 3
 
@@ -162,8 +163,28 @@ const DIVIDER_SVG =
   `<rect x="0" y="${DIVIDER_GAP}" width="100%" height="1" fill="#9AA0A6" fill-opacity="0.45"/>` +
   `</svg>`
 
-function esc(t: string): string {
-  return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const LETTER_SPACING = 0.4 // px after each letter, as the labels have always had
+
+/** The width in px of `t` drawn by pixelText. */
+function textWidth(t: string): number {
+  return [...t].reduce((w, ch) => w + (TINY5_GLYPHS[ch]?.[0] ?? TINY5_GLYPHS[' ']![0]) + LETTER_SPACING, 0)
+}
+
+// A label in Tiny5, drawn as the font's own pixels rather than as <text>: the
+// apps no longer draw an SVG that holds a <style> element or a data: URL, which
+// an embedded font needs. `x` is where the label starts as an SVG length (a
+// percentage of the bar), `dx` a shift in px, `y` the baseline; `isEnd`
+// right-aligns the label at `x` instead. Letters the font lacks draw as spaces.
+function pixelText(t: string, x: string, y: number, fill: string, opacity: number, dx = 0, isEnd = false): string {
+  let at = isEnd ? dx - textWidth(t) : dx
+  let d = ''
+  for (const ch of t) {
+    const [adv, path] = TINY5_GLYPHS[ch] ?? TINY5_GLYPHS[' ']!
+    const ox = at
+    d += path.replace(/M(-?\d+) (-?\d+)/g, (_, gx: string, gy: string) => `M${+(ox + +gx).toFixed(2)} ${y + +gy}`)
+    at += adv + LETTER_SPACING
+  }
+  return `<svg x="${x}" overflow="visible" aria-label="${t}"><path d="${d}" fill="${fill}" fill-opacity="${opacity}" shape-rendering="crispEdges"/></svg>`
 }
 
 // A bar and the zone labels under it. `now` (0–1) picks the zone shown at
@@ -175,20 +196,14 @@ function bandSvg(segs: Seg[], fill: number, now: number, id: string): string {
   const labels = segs.map((sec, i) => {
     const isNow = now >= sec.from && (now < sec.to || (i === segs.length - 1 && now <= sec.to))
     const isTail = i > 0 && (sec.to - sec.from) * 100 < NARROW_PCT && i === segs.length - 1
-    const at = isTail
-      ? `x="100%" text-anchor="end"`
-      : `x="${(sec.from * 100).toFixed(3)}%" dx="${i > 0 ? 3 : 0}"`
-    const cls = sec.darkLabel ? ` class="z${i}"` : ''
-    return `<text ${at} y="${ZONE_Y}"${cls} fill="${sec.color}" fill-opacity="${isNow ? 1 : 0.7}">${esc(sec.label)}</text>`
+    const color = sec.labelColor ?? sec.color
+    return isTail
+      ? pixelText(sec.label, '100%', ZONE_Y, color, isNow ? 1 : 0.7, 0, true)
+      : pixelText(sec.label, `${(sec.from * 100).toFixed(3)}%`, ZONE_Y, color, isNow ? 1 : 0.7, i > 0 ? 3 : 0)
   })
-  // Labels with a dark-mode colour switch to it when the app is dark.
-  const dark = segs.map((sec, i) => (sec.darkLabel ? `.z${i}{fill:${sec.darkLabel}}` : '')).join('')
-  const darkCss = dark ? `@media (prefers-color-scheme:dark){${dark}}` : ''
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="${BAND_H}">` +
-    `<style>@font-face{font-family:'ContextPaneTiny5';src:url(data:font/woff2;base64,${TINY5_WOFF2_BASE64}) format('woff2')}` +
-    `text{font-family:'ContextPaneTiny5',monospace;font-size:${FONT_PX}px;letter-spacing:0.4px}${darkCss}</style>` +
     barSvg(segs, fill, id) +
     labels.join('') +
     `</svg>`
@@ -328,9 +343,7 @@ function weekSvg(cells: WeekCell[], today: number | null, labels: string[] = [],
         `<rect class="td" x="${(today * (w + GAP)).toFixed(2)}" y="0" width="${w.toFixed(2)}" height="${TODAY_H}" fill="${TODAY_COLOR}"/></svg>`
   // Each day's name above its section, left-aligned with it. Today's is in the pace colour, the rest faded grey.
   const names = labels.length === n
-    ? `<style>@font-face{font-family:'ContextPaneTiny5';src:url(data:font/woff2;base64,${TINY5_WOFF2_BASE64}) format('woff2')}` +
-      `text{font-family:'ContextPaneTiny5',monospace;font-size:${FONT_PX}px;letter-spacing:0.4px}</style>` +
-      labels.map((d, j) => `<text x="${((j * (w + GAP)) / BAR_W * 100).toFixed(3)}%" y="${DAY_LABEL_Y}" fill="${j === today ? todayColor : TODAY_COLOR}" fill-opacity="${j === today ? 1 : 0.6}">${d}</text>`).join('') 
+    ? labels.map((d, j) => pixelText(d, `${((j * (w + GAP)) / BAR_W * 100).toFixed(3)}%`, DAY_LABEL_Y, j === today ? todayColor : TODAY_COLOR, j === today ? 1 : 0.6)).join('')
     : ''
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="${WEEK_BOX}">${names}${marker}` +
