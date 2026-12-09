@@ -20,25 +20,33 @@ const ZONES: Zone[] = [
   { label: 'WEAKER', from: 250_000, color: '#FA7B17' },
   { label: 'FORGETFUL', from: 500_000, color: '#EA4335' },
 ]
-// The bar's purple is too dark to read as a label on a dark background, so the
-// label is a lighter purple that reads on light and dark alike.
-const COMPACT_ZONE = { label: 'AUTO-COMPACT', color: '#A142F4', labelColor: '#AF66F5' }
 // A section narrower than this share of the bar shows its label at the
 // right end of the section before it, so the words never overlap.
 const NARROW_PCT = 9
 
-type Section = { label: string; color: string; from: number; to: number; labelColor?: string }
+type Section = { label: string; color: string; from: number; to: number }
 
-// The zones that fall inside this window, plus the auto-compact section.
+// Where the context bar ends, in tokens: the auto-compact point when it is on
+// and comes before the end of the window, else the window. A full bar means
+// compaction is next.
+function barEnd(s: ContextSnapshot): number {
+  return s.compactAt && s.compactAt < s.window ? s.compactAt : s.window
+}
+
+// The share (0–1) of the bar the context fills.
+function contextFill(s: ContextSnapshot): number {
+  return Math.max(0, Math.min(1, (s.tokens ?? 0) / barEnd(s)))
+}
+
+// The zones that fall before the bar's end.
 function sections(s: ContextSnapshot): Section[] {
-  const end = s.compactAt && s.compactAt < s.window ? s.compactAt : s.window
+  const end = barEnd(s)
   const out: Section[] = ZONES.filter(z => z.from < end).map((z, i, all) => ({
     label: z.label,
     color: z.color,
     from: z.from,
     to: Math.min(all[i + 1]?.from ?? end, end),
   }))
-  if (end < s.window) out.push({ ...COMPACT_ZONE, from: end, to: s.window })
   return out
 }
 
@@ -75,15 +83,14 @@ type Seg = {
   from: number
   to: number
   endColor?: string
-  /** The label's colour, where `color` is too dark to read in dark mode. */
-  labelColor?: string
   /** The caption text's colour in this zone, when it should follow the theme (a theme key). */
   textColor?: string
 }
 
 // The context zones as shares of the window.
 function contextSegs(s: ContextSnapshot): Seg[] {
-  return sections(s).map(sec => ({ ...sec, from: sec.from / s.window, to: sec.to / s.window }))
+  const end = barEnd(s)
+  return sections(s).map(sec => ({ ...sec, from: sec.from / end, to: sec.to / end }))
 }
 
 // A gradient across the whole bar with each colour pinned at a share (0–1) of it.
@@ -196,10 +203,9 @@ function bandSvg(segs: Seg[], fill: number, now: number, id: string): string {
   const labels = segs.map((sec, i) => {
     const isNow = now >= sec.from && (now < sec.to || (i === segs.length - 1 && now <= sec.to))
     const isTail = i > 0 && (sec.to - sec.from) * 100 < NARROW_PCT && i === segs.length - 1
-    const color = sec.labelColor ?? sec.color
     return isTail
-      ? pixelText(sec.label, '100%', ZONE_Y, color, isNow ? 1 : 0.7, 0, true)
-      : pixelText(sec.label, `${(sec.from * 100).toFixed(3)}%`, ZONE_Y, color, isNow ? 1 : 0.7, i > 0 ? 3 : 0)
+      ? pixelText(sec.label, '100%', ZONE_Y, sec.color, isNow ? 1 : 0.7, 0, true)
+      : pixelText(sec.label, `${(sec.from * 100).toFixed(3)}%`, ZONE_Y, sec.color, isNow ? 1 : 0.7, i > 0 ? 3 : 0)
   })
 
   return (
@@ -670,7 +676,7 @@ export const register: Register = (on, options) => {
           {show.context ? (
             <Box flexDirection="row" gap={1}>
               <Text wrap="truncate-end">
-                <Text color={pc}>{textBar(snap.percent)}</Text>
+                <Text color={pc}>{textBar(contextFill(snap) * 100)}</Text>
                 <Text bold color={pc}> {used} / {short(snap.window)}{pct}</Text>
                 {cats.map(c => (
                   <Text key={c.label}>
@@ -737,7 +743,7 @@ export const register: Register = (on, options) => {
           {show.context ? (
             <Box flexDirection="column" width="100%">
               <Svg
-                source={bandSvg(contextSegs(snap), (snap.tokens ?? 0) / snap.window, (snap.tokens ?? 0) / snap.window, 'context-pane-zones')}
+                source={bandSvg(contextSegs(snap), contextFill(snap), contextFill(snap), 'context-pane-zones')}
                 height={BAND_H}
                 alt={`Context ${used} of ${short(snap.window)} tokens used${pct}`}
               />
